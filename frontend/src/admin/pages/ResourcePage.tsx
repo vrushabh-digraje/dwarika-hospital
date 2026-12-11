@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, Eye, Pill, CheckCircle2, AlertTriangle, AlertCircle,
-  FileSpreadsheet, FileDown, FileText
+  FileSpreadsheet, FileDown, FileText, ClipboardList, Phone, MapPin
 } from 'lucide-react';
 import {
   exportToExcel,
@@ -57,6 +57,9 @@ export default function ResourcePage({ module }: { module: ModuleConfig }) {
   const [togglingAccess, setTogglingAccess] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [downloadingDocsId, setDownloadingDocsId] = useState<string | null>(null);
+  const [pharmacyRequisitions, setPharmacyRequisitions] = useState<any[]>([]);
+  const [reqLoading, setReqLoading] = useState(false);
+  const [busyReqId, setBusyReqId] = useState<string | null>(null);
 
   useEffect(() => {
     if (module.key === 'registrations' || module.key === 'applicants') {
@@ -84,6 +87,45 @@ export default function ResourcePage({ module }: { module: ModuleConfig }) {
     }
   };
 
+  const loadRequisitions = useCallback(async () => {
+    if (module.key !== 'medicines') return;
+    setReqLoading(true);
+    try {
+      const res = await apiClient.get('/admin/pharmacy-requisitions');
+      setPharmacyRequisitions(res.data?.data || []);
+    } catch {
+      // Keep UI clean if requisitions endpoint unavailable
+    } finally {
+      setReqLoading(false);
+    }
+  }, [module.key]);
+
+  const handleUpdateReqStatus = async (id: string, nextStatus: string) => {
+    setBusyReqId(id);
+    try {
+      await apiClient.patch(`/admin/pharmacy-requisitions/${id}/status`, { status: nextStatus });
+      setPharmacyRequisitions((prev) => prev.map((r) => (r._id === id ? { ...r, status: nextStatus } : r)));
+      toast.success(`Requisition marked as ${nextStatus.replace('_', ' ')}`);
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to update requisition status');
+    } finally {
+      setBusyReqId(null);
+    }
+  };
+
+  const handleDeleteReq = async (id: string) => {
+    setBusyReqId(id);
+    try {
+      await apiClient.delete(`/admin/pharmacy-requisitions/${id}`);
+      setPharmacyRequisitions((prev) => prev.filter((r) => r._id !== id));
+      toast.success('Requisition record removed');
+    } catch (err: any) {
+      toast.error(err.message || 'Failed to delete requisition');
+    } finally {
+      setBusyReqId(null);
+    }
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -96,12 +138,15 @@ export default function ResourcePage({ module }: { module: ModuleConfig }) {
       });
       setItems(res.items);
       setMeta(res.meta);
+      if (module.key === 'medicines') {
+        loadRequisitions();
+      }
     } catch (e: any) {
       toast.error(e.message || 'Failed to load');
     } finally {
       setLoading(false);
     }
-  }, [module.resource, page, search, status, extraFilters]);
+  }, [module.key, module.resource, page, search, status, extraFilters, loadRequisitions]);
 
   useEffect(() => {
     load();
@@ -416,6 +461,157 @@ export default function ResourcePage({ module }: { module: ModuleConfig }) {
         </div>
       )}
 
+      {module.key === 'medicines' && (
+        <Card className="mb-5 overflow-hidden border-blue-200/80 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-blue-100 bg-gradient-to-r from-blue-50 via-indigo-50/60 to-white px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                <ClipboardList className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-ink-900">Submitted Pharmacy Requisitions</h3>
+                  <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                    {pharmacyRequisitions.length}
+                  </span>
+                  {pharmacyRequisitions.filter((r) => r.status === 'new').length > 0 && (
+                    <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                      {pharmacyRequisitions.filter((r) => r.status === 'new').length} New
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-ink-500">
+                  Orders submitted from the public Pharmacy Requisition form appear here and sync automatically with Medicine Master.
+                </p>
+              </div>
+            </div>
+            <Button size="sm" variant="outline" onClick={loadRequisitions} loading={reqLoading}>
+              <RefreshCw className="h-3.5 w-3.5" /> Refresh Orders
+            </Button>
+          </div>
+
+          {reqLoading && pharmacyRequisitions.length === 0 ? (
+            <div className="p-6 text-center text-xs text-ink-500">Loading submitted pharmacy requisitions…</div>
+          ) : pharmacyRequisitions.length === 0 ? (
+            <div className="p-5 text-center text-xs text-ink-500">
+              No pharmacy requisitions submitted yet. When a user clicks <strong>Submit Final Requisition</strong> on the Pharmacy page, it will show up here immediately.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-left text-xs">
+                <thead className="bg-ink-50/80 text-[10px] font-bold uppercase tracking-wider text-ink-500">
+                  <tr>
+                    <th className="px-4 py-2.5">Patient / Customer</th>
+                    <th className="px-4 py-2.5">Requisitioned Medicines</th>
+                    <th className="px-4 py-2.5 text-right">Net Payable</th>
+                    <th className="px-4 py-2.5">Prescription</th>
+                    <th className="px-4 py-2.5">Submitted</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-100">
+                  {pharmacyRequisitions.map((req) => {
+                    const reqMeds = Array.isArray(req.meta?.medicines) ? req.meta.medicines : [];
+                    const cust = req.meta?.customerInfo || {};
+                    const netTotal = req.meta?.netTotal ?? req.meta?.subtotal ?? 0;
+                    const presUrl = req.attachmentUrl || req.meta?.prescriptionUrl || '';
+                    return (
+                      <tr key={req._id} className="hover:bg-blue-50/30">
+                        <td className="px-4 py-3 align-top">
+                          <div className="font-bold text-ink-900">{req.name || cust.name || 'Patient'}</div>
+                          {(req.phone || cust.phone) && (
+                            <div className="mt-0.5 flex items-center gap-1 text-[11px] text-ink-600">
+                              <Phone className="h-3 w-3 text-blue-600" />
+                              <span>{req.phone || cust.phone}</span>
+                            </div>
+                          )}
+                          {req.address && (
+                            <div className="mt-0.5 flex items-start gap-1 text-[10px] text-ink-500 max-w-[200px]">
+                              <MapPin className="h-3 w-3 shrink-0 text-ink-400 mt-0.5" />
+                              <span className="line-clamp-2">{req.address}</span>
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <div className="flex flex-col gap-1 max-w-[320px]">
+                            {reqMeds.length > 0 ? (
+                              reqMeds.map((m: any, idx: number) => (
+                                <div key={idx} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2.5 py-1 border border-slate-200/80">
+                                  <span className="font-semibold text-ink-900 truncate">
+                                    {m.name} {m.form && m.form !== 'NA' ? `(${m.form})` : ''}
+                                  </span>
+                                  <span className="shrink-0 font-mono text-[10px] font-bold text-blue-700">
+                                    {m.quantity || 1} {m.unit || 'Pcs'} × Rs.{m.rate || 0}
+                                  </span>
+                                </div>
+                              ))
+                            ) : (
+                              <span className="text-ink-500">{req.subject}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 align-top text-right font-mono font-bold text-emerald-700">
+                          NPR {Number(netTotal).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          {presUrl ? (
+                            <a
+                              href={resolveImageUrl(presUrl)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                            >
+                              <ExternalLink className="h-3 w-3" /> View File
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-ink-400">None</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 align-top text-[11px] text-ink-500 whitespace-nowrap">
+                          {formatDate(req.createdAt)}
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <select
+                            value={req.status || 'new'}
+                            disabled={busyReqId === req._id}
+                            onChange={(e) => handleUpdateReqStatus(req._id, e.target.value)}
+                            className={cn(
+                              'rounded-lg border px-2 py-1 text-[11px] font-bold cursor-pointer focus:outline-none',
+                              req.status === 'resolved'
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : req.status === 'in_progress'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-blue-200 bg-blue-50 text-blue-800'
+                            )}
+                          >
+                            <option value="new">New</option>
+                            <option value="in_progress">Processing</option>
+                            <option value="resolved">Completed</option>
+                            <option value="archived">Archived</option>
+                          </select>
+                        </td>
+                        <td className="px-4 py-3 align-top text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyReqId === req._id}
+                            onClick={() => handleDeleteReq(req._id)}
+                            title="Delete Requisition"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-red-600" />
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      )}
+
       <Card className="mb-4 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           {module.searchable !== false && (
@@ -524,8 +720,19 @@ export default function ResourcePage({ module }: { module: ModuleConfig }) {
                                     ? '✕ Out of Stock'
                                     : value || '—'}
                             </Badge>
-                          ) : col.key === 'rate' ? (
+                          ) : col.key === 'rate' || col.key === 'totalAmount' ? (
                             <span className="font-semibold text-ink-900 font-mono">Rs. {Number(value || 0).toFixed(2)}</span>
+                          ) : col.key === 'lastRequisitionCustomer' ? (
+                            value ? (
+                              <div className="text-xs">
+                                <div className="font-semibold text-blue-700">{value}</div>
+                                {item.lastRequisitionPhone && (
+                                  <div className="text-[10px] text-ink-500">{item.lastRequisitionPhone}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-ink-400">—</span>
+                            )
                           ) : (
                             <span className="text-ink-800">{truncate(String(value ?? '—'), 48)}</span>
                           )}

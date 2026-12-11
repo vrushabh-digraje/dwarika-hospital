@@ -44,6 +44,11 @@ const medicineSchema = new mongoose.Schema(
     isNarcotics: { type: Boolean, default: false },
     discount: { type: Number, default: 0 },
     description: { type: String, default: '' },
+    lastRequisitionCustomer: { type: String, default: '' },
+    lastRequisitionPhone: { type: String, default: '' },
+    lastRequisitionAddress: { type: String, default: '' },
+    lastRequisitionDate: { type: Date, default: null },
+    lastPrescriptionUrl: { type: String, default: '' },
     slug: { type: String, unique: true, sparse: true },
   },
   { timestamps: true }

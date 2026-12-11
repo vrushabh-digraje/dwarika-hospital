@@ -323,6 +323,55 @@ adminRouter.get(
   })
 );
 
+// Admin Pharmacy Requisitions (synced from public /pharmacy form)
+adminRouter.get(
+  '/pharmacy-requisitions',
+  protect,
+  asyncHandler(async (req, res) => {
+    const requisitions = await Enquiry.find({ source: 'pharmacy-requisition' })
+      .sort({ createdAt: -1 })
+      .limit(200)
+      .lean();
+    return success(res, requisitions, 'Pharmacy requisitions fetched');
+  })
+);
+
+adminRouter.patch(
+  '/pharmacy-requisitions/:id/status',
+  protect,
+  asyncHandler(async (req, res) => {
+    const { status } = req.body;
+    const valid = ['new', 'in_progress', 'resolved', 'archived'];
+    if (!valid.includes(status)) {
+      return fail(res, `Invalid status. Must be one of: ${valid.join(', ')}`, 400);
+    }
+    const updated = await Enquiry.findOneAndUpdate(
+      { _id: req.params.id, source: 'pharmacy-requisition' },
+      { status },
+      { new: true }
+    );
+    if (!updated) {
+      return fail(res, 'Requisition not found', 404);
+    }
+    return success(res, updated, `Requisition marked as ${status}`);
+  })
+);
+
+adminRouter.delete(
+  '/pharmacy-requisitions/:id',
+  protect,
+  asyncHandler(async (req, res) => {
+    const deleted = await Enquiry.findOneAndDelete({
+      _id: req.params.id,
+      source: 'pharmacy-requisition',
+    });
+    if (!deleted) {
+      return fail(res, 'Requisition not found', 404);
+    }
+    return success(res, deleted, 'Requisition removed');
+  })
+);
+
 // Module CRUD
 registerModuleRoutes(adminRouter, publicRouter);
 
@@ -430,17 +479,32 @@ async function handlePharmacyRequisition(req, res) {
   } = req.body;
 
   // Support single item or array of items
-  const items = Array.isArray(medicines)
+  let items = Array.isArray(medicines)
     ? medicines
     : req.body.name
     ? [req.body]
     : [];
 
-  if (items.length === 0) {
-    return fail(res, 'At least one medicine item is required in the requisition', 400);
+  if (items.length === 0 && (prescriptionUrl || (customerInfo.name && customerInfo.name.trim()))) {
+    items = [
+      {
+        name: 'Prescription Requisition Order',
+        genericName: 'Clinical Prescription Request',
+        form: 'NA',
+        strength: 'NA',
+        quantity: 1,
+        unit: 'Set',
+        rate: Number(netTotal) || Number(subtotal) || 0,
+        total: Number(netTotal) || Number(subtotal) || 0,
+      },
+    ];
   }
 
-  const customerName = (customerInfo.name || '').trim();
+  if (items.length === 0) {
+    return fail(res, 'At least one medicine item or prescription is required in the requisition', 400);
+  }
+
+  const customerName = (customerInfo.name || '').trim() || 'Pharmacy Walk-in Patient';
   const customerPhone = (customerInfo.phone || '').trim();
   const addressParts = [
     customerInfo.tole,
@@ -451,6 +515,7 @@ async function handlePharmacyRequisition(req, res) {
     customerInfo.country || 'Nepal',
   ].filter(Boolean);
   const formattedAddress = addressParts.join(', ');
+  const nowDate = new Date();
 
   const processedMedicines = [];
 
@@ -471,7 +536,7 @@ async function handlePharmacyRequisition(req, res) {
       `Rate: Rs. ${unitRate}`,
       `Total: Rs. ${lineTotal}`,
       prescriptionUrl ? `Prescription: ${prescriptionUrl}` : '',
-      `Date: ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
+      `Date: ${nowDate.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`,
     ]
       .filter(Boolean)
       .join(' | ');
@@ -501,6 +566,11 @@ async function handlePharmacyRequisition(req, res) {
       }
       medDoc.status = 'published';
       medDoc.description = requisitionNote;
+      medDoc.lastRequisitionCustomer = customerName;
+      medDoc.lastRequisitionPhone = customerPhone;
+      medDoc.lastRequisitionAddress = formattedAddress;
+      medDoc.lastRequisitionDate = nowDate;
+      if (prescriptionUrl) medDoc.lastPrescriptionUrl = prescriptionUrl;
       if (typeof medDoc.stock === 'number' && medDoc.stock > 0) {
         medDoc.stock = Math.max(0, medDoc.stock - requestedQty);
       }
@@ -528,12 +598,17 @@ async function handlePharmacyRequisition(req, res) {
         status: 'published',
         slug: slugVal,
         description: requisitionNote,
+        lastRequisitionCustomer: customerName,
+        lastRequisitionPhone: customerPhone,
+        lastRequisitionAddress: formattedAddress,
+        lastRequisitionDate: nowDate,
+        lastPrescriptionUrl: prescriptionUrl || '',
       });
       processedMedicines.push(medDoc);
     }
   }
 
-  // Also log order into Enquiry so administration has clinical requisition records
+  // Also log order into Enquiry so administration has full clinical requisition records
   try {
     const medSummaryList = items
       .map(
@@ -549,10 +624,11 @@ async function handlePharmacyRequisition(req, res) {
       subject: `Pharmacy Requisition - ${customerName || 'Patient'} (NPR ${netTotal || subtotal})`,
       message: `PRESCRIPTION & MEDICINE REQUISITION ORDER\n\nPatient Details:\n- Name: ${customerName || 'N/A'}\n- Phone: ${customerPhone || 'N/A'}\n- PAN/VAT: ${customerInfo.panVatNo || 'N/A'}\n- Address: ${formattedAddress || 'N/A'}\n\nPrescription Document:\n${prescriptionUrl ? prescriptionUrl : 'No file attached'}\n\nRequisitioned Items:\n${medSummaryList}\n\nFinancial Breakdown:\n- Gross Subtotal: NPR ${subtotal}\n- Discount: NPR ${financials.discount || 0}\n- Adjustment: NPR ${financials.adjustment || 0}\n- Delivery: NPR ${financials.deliveryCharge || 0}\n- Net Payable: NPR ${netTotal}`,
       address: formattedAddress,
+      attachmentUrl: prescriptionUrl || '',
       source: 'pharmacy-requisition',
       status: 'new',
       meta: {
-        customerInfo,
+        customerInfo: { ...customerInfo, name: customerName },
         medicines: items,
         financials,
         subtotal,

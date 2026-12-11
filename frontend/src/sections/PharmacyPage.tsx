@@ -31,8 +31,10 @@ const numberToWords = (num: number): string => {
 
 interface MedicineEntry {
     id: string;
+    _id?: string;
     form: string;
     name: string;
+    genericName?: string;
     strength: string;
     quantity: number;
     unit: string;
@@ -41,6 +43,8 @@ interface MedicineEntry {
     stock?: number;
     stockStatus?: string;
     supplierName?: string;
+    companyName?: string;
+    group?: string;
 }
 
 export interface CatalogMedicine {
@@ -423,23 +427,39 @@ const PharmacyPage = () => {
         }
     };
 
-    const addMedicine = () => {
-        if (!currentEntry.name || !currentEntry.quantity) return;
+    const buildEntryFromCurrent = (): MedicineEntry | null => {
+        const trimmedName = currentEntry.name.trim();
+        if (!trimmedName) return null;
         const rateNum = parseFloat(currentEntry.rate) || 0;
-        const qtyNum = parseFloat(currentEntry.quantity) || 0;
-        const newEntry: MedicineEntry = {
+        const qtyNum = Math.max(1, parseFloat(currentEntry.quantity) || 1);
+        const matchedCatalog =
+            selectedMedicine && selectedMedicine.name.toLowerCase() === trimmedName.toLowerCase()
+                ? selectedMedicine
+                : catalogMedicines.find(m => (m.name || '').toLowerCase() === trimmedName.toLowerCase());
+
+        return {
             id: isEditingId || Math.random().toString(36).substr(2, 9),
-            form: currentEntry.form,
-            name: currentEntry.name,
-            strength: currentEntry.strength,
+            _id: matchedCatalog?._id,
+            form: currentEntry.form || matchedCatalog?.form || 'Tab.',
+            name: trimmedName,
+            genericName: matchedCatalog?.genericName || trimmedName,
+            strength: currentEntry.strength || matchedCatalog?.strength || 'NA',
             quantity: qtyNum,
-            unit: currentEntry.unit,
+            unit: currentEntry.unit || matchedCatalog?.unit || 'Pcs',
             rate: rateNum,
             total: qtyNum * rateNum,
-            stock: selectedMedicine?.stock,
-            stockStatus: selectedMedicine?.stockStatus,
-            supplierName: selectedMedicine?.supplierName,
+            stock: matchedCatalog?.stock,
+            stockStatus: matchedCatalog?.stockStatus,
+            supplierName: matchedCatalog?.supplierName,
+            companyName: matchedCatalog?.companyName,
+            group: matchedCatalog?.group || 'Medicine',
         };
+    };
+
+    const addMedicine = () => {
+        if (!currentEntry.name.trim()) return;
+        const newEntry = buildEntryFromCurrent();
+        if (!newEntry) return;
         if (isEditingId) {
             setMedicines(prev => prev.map(m => m.id === isEditingId ? newEntry : m));
             setIsEditingId(null);
@@ -466,10 +486,46 @@ const PharmacyPage = () => {
     };
 
     const handleSubmit = async () => {
-        if (medicines.length === 0) {
-            alert('Please add at least one medicine to Section III Requisition table before submitting.');
-            return;
+        // Include any medicine currently typed/selected in the Section III bar even if user didn't click "+"
+        const pendingEntry = buildEntryFromCurrent();
+        let medicinesToSubmit: MedicineEntry[] = [...medicines];
+        if (pendingEntry) {
+            if (isEditingId) {
+                medicinesToSubmit = medicinesToSubmit.map(m => m.id === isEditingId ? pendingEntry : m);
+            } else {
+                medicinesToSubmit.push(pendingEntry);
+            }
         }
+
+        // Also allow submitting with a prescription upload or generic medicine search text
+        if (medicinesToSubmit.length === 0) {
+            const searchQuery = generalMedDetails.genericName.trim();
+            if (generalMedDetails.prescriptionFile || searchQuery) {
+                medicinesToSubmit = [
+                    {
+                        id: Math.random().toString(36).substr(2, 9),
+                        form: 'NA',
+                        name: searchQuery || 'Prescription Requisition Order',
+                        genericName: searchQuery || 'Clinical Prescription Request',
+                        strength: 'NA',
+                        quantity: 1,
+                        unit: 'Set',
+                        rate: 0,
+                        total: 0,
+                        group: 'Medicine',
+                    },
+                ];
+            } else {
+                alert('Please select or type at least one medicine (or upload a prescription) before submitting.');
+                return;
+            }
+        }
+
+        const effectiveSubtotal = medicinesToSubmit.reduce((sum, item) => sum + item.total, 0);
+        const effectiveNetTotal = Math.max(
+            0,
+            effectiveSubtotal + financials.deliveryCharge + financials.roundOff - financials.discount - financials.adjustment
+        );
 
         setIsLoading(true);
         try {
@@ -494,29 +550,42 @@ const PharmacyPage = () => {
             }
 
             // 2. Submit requisition to backend (which persists directly into Medicine Master)
+            const submittedCust = customerInfo.name.trim() || 'Pharmacy Walk-in Patient';
             const payload = {
                 customerInfo: {
                     ...customerInfo,
-                    name: customerInfo.name.trim() || 'Pharmacy Walk-in Patient',
+                    name: submittedCust,
                 },
-                medicines,
+                medicines: medicinesToSubmit,
                 financials,
-                subtotal,
-                netTotal,
+                subtotal: effectiveSubtotal,
+                netTotal: effectiveNetTotal,
                 prescriptionUrl,
             };
 
             await submitPharmacyRequisition(payload);
 
-            const submittedCount = medicines.length;
-            const submittedTotal = netTotal;
-            const submittedCust = customerInfo.name.trim() || 'Pharmacy Walk-in Patient';
+            const submittedCount = medicinesToSubmit.length;
+            const submittedTotal = effectiveNetTotal;
 
             // 3. Clear requisition table and inputs
             setMedicines([]);
+            setIsEditingId(null);
             setCurrentEntry({ form: 'Tab.', name: '', strength: '', quantity: '', unit: 'Pcs', rate: '' });
             setSelectedMedicine(null);
             setGeneralMedDetails({ genericName: '', options: [], prescriptionFile: null });
+            setCustomerInfo({
+                name: '',
+                phone: '',
+                panVatNo: '',
+                country: 'Nepal',
+                province: '',
+                district: '',
+                municipality: '',
+                ward: '',
+                tole: '',
+                landmark: ''
+            });
             if (fileInputRef.current) fileInputRef.current.value = '';
 
             // 4. Refresh public catalog from CMS to reflect any newly created medicines
@@ -528,14 +597,12 @@ const PharmacyPage = () => {
                 })
                 .catch(() => {});
 
-            // 5. Show confirmation modal
+            // 5. Show confirmation modal immediately
             setSubmittedOrderInfo({
                 customerName: submittedCust,
                 itemCount: submittedCount,
                 netTotal: submittedTotal,
             });
-
-            alert(`Requisition Submitted Successfully!\n\n${submittedCount} medicine item(s) totaling NPR ${submittedTotal.toLocaleString()} have been saved and are now visible in the Admin Console under Medicine Master.`);
         } catch (err: any) {
             console.error('Requisition submission error:', err);
             alert('Failed to submit requisition: ' + (err?.message || 'Please check server connection and try again.'));
