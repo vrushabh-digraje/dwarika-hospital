@@ -1290,11 +1290,11 @@ const PharmacyPage = () => {
 
                             <div className="space-y-2">
                                 <span className="inline-block px-3 py-1 bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase tracking-widest rounded-full">
-                                    Synchronized with Medicine Master
+                                    Order Confirmed
                                 </span>
                                 <h3 className="text-2xl font-black text-slate-900 uppercase tracking-tight">Requisition Submitted</h3>
                                 <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-                                    Your order for <strong className="text-slate-900">{submittedOrderInfo.customerName}</strong> containing <strong className="text-blue-700">{submittedOrderInfo.itemCount} medicine(s)</strong> has been recorded in the database and is now accessible in the Admin Console.
+                                    Thank you, <strong className="text-slate-900">{submittedOrderInfo.customerName}</strong>. Your requisition for <strong className="text-blue-700">{submittedOrderInfo.itemCount} medicine(s)</strong> has been received by our clinical pharmacy desk.
                                 </p>
                             </div>
 
@@ -1304,16 +1304,12 @@ const PharmacyPage = () => {
                                     <span className="font-black text-slate-900">{submittedOrderInfo.customerName}</span>
                                 </div>
                                 <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                                    <span className="text-slate-500 font-medium">Items Stored:</span>
-                                    <span className="text-blue-700 font-black">{submittedOrderInfo.itemCount} Items in Medicine Master</span>
-                                </div>
-                                <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                                    <span className="text-slate-500 font-medium">Net Valuation:</span>
-                                    <span className="text-emerald-700 font-black font-outfit text-sm">NPR {submittedOrderInfo.netTotal.toLocaleString()}</span>
+                                    <span className="text-slate-500 font-medium">Medicines Ordered:</span>
+                                    <span className="text-blue-700 font-black">{submittedOrderInfo.itemCount} Item(s)</span>
                                 </div>
                                 <div className="flex justify-between items-center">
-                                    <span className="text-slate-500 font-medium">Admin Destination:</span>
-                                    <span className="text-blue-600 font-black">/admin/medicines</span>
+                                    <span className="text-slate-500 font-medium">Net Valuation:</span>
+                                    <span className="text-emerald-700 font-black font-outfit text-sm">NPR {submittedOrderInfo.netTotal.toLocaleString()}</span>
                                 </div>
                             </div>
 
