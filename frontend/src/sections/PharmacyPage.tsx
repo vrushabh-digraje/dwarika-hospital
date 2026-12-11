@@ -1293,9 +1293,6 @@ const PharmacyPage = () => {
                                     Order Confirmed
                                 </span>
                                 <h3 className="text-2xl font-black text-slate-900 uppercase tracking-tight">Requisition Submitted</h3>
-                                <p className="text-xs font-semibold text-slate-600 leading-relaxed">
-                                    Thank you, <strong className="text-slate-900">{submittedOrderInfo.customerName}</strong>. Your requisition for <strong className="text-blue-700">{submittedOrderInfo.itemCount} medicine(s)</strong> has been received by our clinical pharmacy desk.
-                                </p>
                             </div>
 
                             <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 text-xs font-bold text-slate-700 text-left space-y-2">
