@@ -149,7 +149,7 @@ export function ICD11SearchSelect({
       {isOpen && (
         <div className="absolute left-0 z-50 mt-1 max-h-80 w-full min-w-[280px] max-w-[calc(100vw-32px)] sm:w-[420px] rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden flex flex-col">
           {/* Search Header */}
-          <div className="p-2 border-b border-slate-100 bg-slate-50 sticky top-0 z-10 space-y-1.5">
+          <div className={`p-2 bg-slate-50 sticky top-0 z-10 space-y-1.5 ${hasTyped ? 'border-b border-slate-100' : ''}`}>
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
               <input
@@ -191,87 +191,51 @@ export function ICD11SearchSelect({
             )}
           </div>
 
-          {/* Diseases Suggestions List */}
-          <div className="overflow-y-auto flex-1 divide-y divide-slate-100 max-h-60">
-            {!hasTyped ? (
-              <div className="p-5 text-center text-slate-400 space-y-2">
-                <div className="w-9 h-9 rounded-full bg-blue-50 text-blue-900 flex items-center justify-center mx-auto border border-blue-100">
-                  <Search className="w-4 h-4" />
-                </div>
-                <p className="text-xs font-bold text-slate-700">Start typing to see suggestions</p>
-                <p className="text-[11px] text-slate-400 leading-normal max-w-[280px] mx-auto">
-                  Type a disease name or ICD-11 code (e.g.{' '}
-                  <span
-                    className="font-bold text-blue-700 cursor-pointer hover:underline"
-                    onClick={() => setSearchTerm('Typhoid')}
-                  >
-                    Typhoid
-                  </span>
-                  ,{' '}
-                  <span
-                    className="font-bold text-blue-700 cursor-pointer hover:underline"
-                    onClick={() => setSearchTerm('Malaria')}
-                  >
-                    Malaria
-                  </span>
-                  ,{' '}
-                  <span
-                    className="font-bold text-blue-700 cursor-pointer hover:underline"
-                    onClick={() => setSearchTerm('Diabetes')}
-                  >
-                    Diabetes
-                  </span>
-                  ,{' '}
-                  <span
-                    className="font-bold text-blue-700 cursor-pointer hover:underline"
-                    onClick={() => setSearchTerm('1A01')}
-                  >
-                    1A01
-                  </span>
-                  )...
-                </p>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="p-6 text-center text-slate-500 space-y-1.5">
-                <p className="text-xs font-semibold">No disease matching &quot;{searchTerm}&quot;</p>
-                <p className="text-[10px] text-slate-400">You can still use this as a custom diagnosis:</p>
-                <button
-                  type="button"
-                  onClick={handleCustomSelect}
-                  className="mt-1 px-3 py-1 bg-blue-50 text-blue-900 hover:bg-blue-100 rounded-lg text-xs font-bold transition border border-blue-200 cursor-pointer"
-                >
-                  Use &quot;{searchTerm.trim()}&quot;
-                </button>
-              </div>
-            ) : (
-              filtered.map((d, index) => {
-                const isSelected = value === d.display;
-                const isHighlighted = highlightedIndex === index;
-                return (
+          {/* Diseases Suggestions List (only shown once user starts typing) */}
+          {hasTyped && (
+            <div className="overflow-y-auto flex-1 divide-y divide-slate-100 max-h-60">
+              {filtered.length === 0 ? (
+                <div className="p-6 text-center text-slate-500 space-y-1.5">
+                  <p className="text-xs font-semibold">No disease matching &quot;{searchTerm}&quot;</p>
+                  <p className="text-[10px] text-slate-400">You can still use this as a custom diagnosis:</p>
                   <button
-                    key={d.code + d.name}
                     type="button"
-                    onClick={() => handleSelect(d)}
-                    className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-blue-50/80 text-blue-900 font-semibold'
-                        : isHighlighted
-                        ? 'bg-slate-100 text-slate-900'
-                        : 'hover:bg-slate-50 text-slate-800'
-                    }`}
+                    onClick={handleCustomSelect}
+                    className="mt-1 px-3 py-1 bg-blue-50 text-blue-900 hover:bg-blue-100 rounded-lg text-xs font-bold transition border border-blue-200 cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-blue-900 font-mono font-bold text-[10px] shrink-0 border border-slate-200">
-                        {d.code}
-                      </span>
-                      <span className="text-xs truncate font-medium">{d.name}</span>
-                    </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-blue-900 shrink-0" />}
+                    Use &quot;{searchTerm.trim()}&quot;
                   </button>
-                );
-              })
-            )}
-          </div>
+                </div>
+              ) : (
+                filtered.map((d, index) => {
+                  const isSelected = value === d.display;
+                  const isHighlighted = highlightedIndex === index;
+                  return (
+                    <button
+                      key={d.code + d.name}
+                      type="button"
+                      onClick={() => handleSelect(d)}
+                      className={`w-full text-left px-3 py-2 flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-blue-50/80 text-blue-900 font-semibold'
+                          : isHighlighted
+                          ? 'bg-slate-100 text-slate-900'
+                          : 'hover:bg-slate-50 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-blue-900 font-mono font-bold text-[10px] shrink-0 border border-slate-200">
+                          {d.code}
+                        </span>
+                        <span className="text-xs truncate font-medium">{d.name}</span>
+                      </div>
+                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-900 shrink-0" />}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
